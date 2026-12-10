@@ -4,10 +4,12 @@
 Program to handle the communication between the receiver's GUI and the receiver's
  firmware by using a simple HTTP API server during the optical communications test.
 """
+
 import os
 from threading import Timer
 
-from flask import Flask, request, jsonify
+
+from flask import Flask, Response, request, jsonify
 from experiment import Experiment
 from utils import *
 from csv_store import ReceiverCSVStore, default_receiver_csv_path
@@ -226,6 +228,50 @@ def get_message():
     """
     if request.method == "GET":
         return RECEIVER_STORE.get_latest_message()
+
+
+# ------------------------------------------------------------------------------------
+# Image transfer: raw byte stream with the image packets, as decoded from the light.
+# The server only stores it; the receiver GUI finds and validates the packets.
+
+IMAGE_STREAM = bytearray()
+IMAGE_STREAM_LOCK = Lock()
+
+
+@app.route("/image/stream", methods=["POST"])
+def append_image_stream():
+    """Appends raw bytes (application/octet-stream) received from the optical link."""
+    data = request.get_data(as_text=False)
+    with IMAGE_STREAM_LOCK:
+        IMAGE_STREAM.extend(data)
+        size = len(IMAGE_STREAM)
+    return jsonify({"received": len(data), "size": size})
+
+
+@app.route("/image/stream", methods=["GET"])
+def read_image_stream():
+    """
+    Returns the stream bytes from `offset` (query parameter, default 0) to the end.
+    The header X-Stream-Size carries the total size, so the client can ask for the
+    next offset and detect a reset (size < offset).
+    """
+    offset = request.args.get("offset", default=0, type=int)
+    with IMAGE_STREAM_LOCK:
+        size = len(IMAGE_STREAM)
+        data = bytes(IMAGE_STREAM[offset:]) if 0 <= offset <= size else b""
+    return Response(
+        data,
+        mimetype="application/octet-stream",
+        headers={"X-Stream-Size": str(size)},
+    )
+
+
+@app.route("/image/reset", methods=["POST"])
+def reset_image_stream():
+    """Clears the stored stream."""
+    with IMAGE_STREAM_LOCK:
+        IMAGE_STREAM.clear()
+    return jsonify({"size": 0})
 
 
 if __name__ == "__main__":

@@ -49,13 +49,12 @@ class ExperimentBuffer:
     if len(self.experiments) == 0:
       return None
     messages = list(self.experiments[0][2].items())
-    print(self.message_ind)
-    print(self.experiments) 
-    message = messages[self.message_ind][1]
+    message_id, message = messages[self.message_ind]
     self.message_ind += 1
     if self.message_ind >= len(messages):
       self.end_of_experiment = True
-    print(message)
+    # Printing the whole buffer here made every request write megabytes with big batches
+    print(f"Sending {message_id} ({self.message_ind}/{len(messages)}, {len(message)} chars)")
     return message
 
   def get_frequency(self):
